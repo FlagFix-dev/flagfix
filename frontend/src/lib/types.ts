@@ -51,14 +51,17 @@ export interface BlockInput {
   floors?: number | null;
 }
 
+export interface PlaceSelection {
+  place_id: string;
+}
+
 export interface OrgCreateRequest {
   org_name: string;
   org_slug: string;
   org_type: OrgType;
-  address: string;
-  city: string;
-  state: string;
-  pincode?: string | null;
+  /** Picked on Google Maps. The server fetches the address from Google
+   * itself, so only the place id is sent. */
+  place: PlaceSelection;
   num_blocks?: number | null;
   blocks?: BlockInput[];
   owner_name: string;
@@ -186,8 +189,19 @@ export interface OrgProfileResponse {
   address: string | null;
   city: string | null;
   state: string | null;
+  pincode: string | null;
   num_blocks: number | null;
   staff_code: string | null;
+  /** Null for institutions created before Google Maps locations existed. */
+  google_place_id: string | null;
+  place_name: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  google_maps_url: string | null;
+}
+
+export interface OrgUpdateRequest {
+  place: PlaceSelection;
 }
 
 export interface UserProfile {

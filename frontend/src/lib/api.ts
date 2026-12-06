@@ -12,6 +12,7 @@ import type {
   OrgCreateRequest,
   OrgCreateResponse,
   OrgProfileResponse,
+  OrgUpdateRequest,
   OrgStatsResponse,
   ProblemCreateRequest,
   ProblemResponse,
@@ -185,6 +186,10 @@ export const orgsApi = {
     request<CategoryResponse>("/api/orgs/categories", { method: "POST", body: input }),
 
   getProfile: () => request<OrgProfileResponse>("/api/orgs/me"),
+
+  /** Owner only. Changes the institution's Google Maps location. */
+  updateProfile: (input: OrgUpdateRequest) =>
+    request<OrgProfileResponse>("/api/orgs/me", { method: "PATCH", body: input }),
 
   regenerateStaffCode: () =>
     request<OrgProfileResponse>("/api/orgs/me/regenerate-staff-code", { method: "POST" }),

@@ -6,6 +6,7 @@ import { useMemo, useState } from "react";
 
 import { Logo } from "@/components/brand/logo";
 import { useAuth } from "@/components/auth/auth-provider";
+import { PlacePicker, type PickedPlace } from "@/components/places/place-picker";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -86,10 +87,8 @@ export default function OnboardingPage() {
   const [orgName, setOrgName] = useState("");
   const [orgSlug, setOrgSlug] = useState("");
   const [slugTouched, setSlugTouched] = useState(false);
-  const [address, setAddress] = useState("");
-  const [pincode, setPincode] = useState("");
-  const [city, setCity] = useState("");
-  const [state, setState] = useState("");
+  // Picked on Google Maps — a typed address is no longer accepted.
+  const [place, setPlace] = useState<PickedPlace | null>(null);
 
   // Step 3 — blocks. `blockCount` is what the owner types; `blocks` is the
   // named list. They are kept separate so shrinking the count and growing
@@ -128,9 +127,9 @@ export default function OnboardingPage() {
     if (forStep === 1) {
       if (orgName.trim().length < 2) return `Please enter your ${vocab.org.toLowerCase()} name.`;
       if (orgSlug.trim().length < 3) return "The workspace URL needs at least 3 characters.";
-      if (!address.trim()) return "Please enter an address.";
-      if (!city.trim()) return "Please enter a city.";
-      if (!state.trim()) return "Please enter a state.";
+      if (!place) {
+        return `Please search for your ${vocab.org.toLowerCase()} on Google Maps and pick it from the list.`;
+      }
     }
     if (forStep === 3) {
       if (!ownerName.trim()) return "Please enter your name.";
@@ -156,9 +155,10 @@ export default function OnboardingPage() {
   }
 
   async function handleCreate() {
-    const reason = blockingReason(3);
-    if (reason) {
-      setError(reason);
+    // Re-check the location too: it lives on an earlier step.
+    const reason = blockingReason(1) ?? blockingReason(3);
+    if (reason || !place) {
+      setError(reason ?? "Please pick your location on Google Maps.");
       return;
     }
     setError(null);
@@ -174,10 +174,7 @@ export default function OnboardingPage() {
         org_name: orgName.trim(),
         org_slug: orgSlug.trim(),
         org_type: orgType,
-        address: address.trim(),
-        city: city.trim(),
-        state: state.trim(),
-        pincode: pincode.trim() || null,
+        place: { place_id: place.placeId },
         blocks: namedBlocks,
         owner_name: ownerName.trim(),
         owner_email: ownerEmail.trim(),
@@ -260,7 +257,7 @@ export default function OnboardingPage() {
               <div>
                 <h1 className="text-xl font-bold text-ink-900">About your {vocab.org.toLowerCase()}</h1>
                 <p className="mt-1.5 text-sm text-ink-600">
-                  Name and address. You can change any of this later.
+                  Name and location. You can change the location later from your Profile page.
                 </p>
               </div>
 
@@ -300,35 +297,13 @@ export default function OnboardingPage() {
               </div>
 
               <div>
-                <Label htmlFor="address">Address</Label>
-                <Input
-                  id="address"
-                  placeholder="Street / area"
-                  value={address}
-                  onChange={(e) => setAddress(e.target.value)}
+                <Label htmlFor="place">Location on Google Maps</Label>
+                <PlacePicker
+                  id="place"
+                  value={place}
+                  onChange={setPlace}
+                  placeholder={`Search for your ${vocab.org.toLowerCase()} by name`}
                 />
-              </div>
-
-              <div className="grid gap-3 sm:grid-cols-3">
-                <div>
-                  <Label htmlFor="pincode">Pincode</Label>
-                  <Input
-                    id="pincode"
-                    inputMode="numeric"
-                    maxLength={12}
-                    placeholder="500032"
-                    value={pincode}
-                    onChange={(e) => setPincode(e.target.value)}
-                  />
-                </div>
-                <div>
-                  <Label htmlFor="city">City</Label>
-                  <Input id="city" value={city} onChange={(e) => setCity(e.target.value)} />
-                </div>
-                <div>
-                  <Label htmlFor="state">State</Label>
-                  <Input id="state" value={state} onChange={(e) => setState(e.target.value)} />
-                </div>
               </div>
             </section>
           )}

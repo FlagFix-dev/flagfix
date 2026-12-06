@@ -97,6 +97,15 @@ class Settings(BaseSettings):
     # uploaded photos/videos to actually be viewable.
     storage_public_base_url: str | None = None
 
+    # --- Google Maps (Places API (New)) ---
+    # Server-side key, used ONLY to look up a place the user picked in the
+    # browser and fetch its address from Google directly — so an
+    # institution's address is always Google's data, never client-typed
+    # text. Restrict it to "Places API (New)" in Google Cloud. This is a
+    # different key from the browser's NEXT_PUBLIC_GOOGLE_MAPS_API_KEY,
+    # which is public by nature and locked to the site's domains instead.
+    google_maps_server_api_key: str | None = None
+
     # --- Email ---
     resend_api_key: str | None = None
 
