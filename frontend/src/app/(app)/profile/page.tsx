@@ -9,7 +9,6 @@ import { Label } from "@/components/ui/label";
 import { Alert } from "@/components/ui/alert";
 import { FullPageSpinner } from "@/components/ui/spinner";
 import { useAuth } from "@/components/auth/auth-provider";
-import { PlacePicker, type PickedPlace } from "@/components/places/place-picker";
 import { ApiError, authApi, orgsApi } from "@/lib/api";
 import { ADMIN_ROLES, ORG_TYPE_LABELS, ROLE_LABELS } from "@/lib/constants";
 import { formatDateTime } from "@/lib/utils";
@@ -173,8 +172,6 @@ export default function ProfilePage() {
         </CardBody>
       </Card>
 
-      <InstitutionLocationCard profile={profile} isOwner={isOwner} onSaved={setProfile} />
-
       {isAdmin && org?.staff_code && (
         <Card id="staff-code" elevated className="bg-brand-gradient text-white">
           <CardBody className="space-y-3">
@@ -209,117 +206,5 @@ export default function ProfilePage() {
         </Card>
       )}
     </div>
-  );
-}
-
-/* ---------------------------------------------------------------------
-   The institution's Google Maps location, shown to every member. Only the
-   owner can change it (PATCH /api/orgs/me is owner-only); the server
-   re-fetches the address from Google for the picked place, so what is
-   saved is Google's data, not what the browser displayed.
-   ------------------------------------------------------------------ */
-
-function InstitutionLocationCard({
-  profile,
-  isOwner,
-  onSaved,
-}: {
-  profile: UserProfile;
-  isOwner: boolean;
-  onSaved: (profile: UserProfile) => void;
-}) {
-  const [changing, setChanging] = useState(false);
-  const [picked, setPicked] = useState<PickedPlace | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  // Only ever link to an https URL that came from our own server.
-  const mapsUrl = profile.org_maps_url?.startsWith("https://") ? profile.org_maps_url : null;
-
-  function cancel() {
-    setChanging(false);
-    setPicked(null);
-    setError(null);
-  }
-
-  async function save() {
-    if (!picked) return;
-    setSaving(true);
-    setError(null);
-    try {
-      const org = await orgsApi.updateProfile({ place: { place_id: picked.placeId } });
-      onSaved({
-        ...profile,
-        org_place_name: org.place_name,
-        org_address: org.address,
-        org_maps_url: org.google_maps_url,
-      });
-      cancel();
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Could not save the location.");
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Institution location</CardTitle>
-      </CardHeader>
-      <CardBody className="space-y-4">
-        {error && <Alert tone="error">{error}</Alert>}
-
-        {changing ? (
-          <>
-            <PlacePicker
-              id="org-place"
-              value={picked}
-              onChange={setPicked}
-              placeholder="Search for your institution by name"
-              disabled={saving}
-            />
-            <div className="flex gap-2">
-              <Button type="button" loading={saving} disabled={!picked} onClick={save}>
-                Save location
-              </Button>
-              <Button type="button" variant="ghost" disabled={saving} onClick={cancel}>
-                Cancel
-              </Button>
-            </div>
-          </>
-        ) : (
-          <>
-            {profile.org_address ? (
-              <div className="text-sm">
-                <p className="font-medium text-ink-900">{profile.org_place_name ?? profile.org_name}</p>
-                <p className="mt-0.5 text-ink-600">{profile.org_address}</p>
-                {mapsUrl && (
-                  <a
-                    href={mapsUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="mt-2 inline-block font-medium text-brand-600 hover:underline"
-                  >
-                    Open in Google Maps ↗
-                  </a>
-                )}
-              </div>
-            ) : (
-              <p className="text-sm text-ink-600">
-                {isOwner
-                  ? "No Google Maps location yet. Pick one so everyone can find the exact place."
-                  : "Your institution hasn’t set its Google Maps location yet."}
-              </p>
-            )}
-            {isOwner && (
-              <Button type="button" variant="secondary" size="sm" onClick={() => setChanging(true)}>
-                {profile.org_address ? "Change location" : "Set location"}
-              </Button>
-            )}
-          </>
-        )}
-      </CardBody>
-    </Card>
   );
 }

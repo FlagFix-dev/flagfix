@@ -4,16 +4,6 @@ from datetime import datetime
 from pydantic import BaseModel, EmailStr, Field
 
 from app.models.enums import LocationType, OrgType, UserRole
-from app.services.places import PLACE_ID_PATTERN
-
-
-class PlaceSelection(BaseModel):
-    """A place picked from Google Maps search in the browser.
-
-    Deliberately just the id: the address itself is fetched from Google by
-    the server (services/places.py), so it cannot be typed or tampered with
-    by the client."""
-    place_id: str = Field(min_length=10, max_length=300, pattern=PLACE_ID_PATTERN)
 
 
 class BlockInput(BaseModel):
@@ -36,10 +26,13 @@ class OrgCreateRequest(BaseModel):
     org_name: str = Field(min_length=2, max_length=200)
     org_slug: str = Field(min_length=3, max_length=80, pattern=r"^[a-z0-9-]+$")
     org_type: OrgType
-    # Required: the institution's location, chosen on Google Maps. The
-    # address, city, state and pincode are all derived from it server-side,
-    # which is why they are no longer accepted as typed fields.
-    place: PlaceSelection
+    address: str = Field(min_length=3, max_length=300)
+    city: str = Field(min_length=1, max_length=100)
+    state: str = Field(min_length=1, max_length=100)
+    # Optional at the API level even though the form asks for it: an
+    # institution abroad, or one in an area without a postal code, must
+    # still be able to sign up.
+    pincode: str | None = Field(default=None, max_length=12)
     # Descriptive only (see Organization.num_blocks) — how many blocks,
     # buildings, or hostel wings the institution has. When `blocks` below
     # is supplied this is derived from it rather than trusted from the
@@ -126,12 +119,6 @@ class CategoryResponse(BaseModel):
         from_attributes = True
 
 
-class OrgUpdateRequest(BaseModel):
-    """PATCH /api/orgs/me. Today the only editable detail is the
-    institution's Google Maps location, so it is required."""
-    place: PlaceSelection
-
-
 class OrgProfileResponse(BaseModel):
     """Returned by GET /api/orgs/me — an admin/owner-only view of the org's
     own settings, including the staff invite code (never exposed to
@@ -147,11 +134,6 @@ class OrgProfileResponse(BaseModel):
     pincode: str | None
     num_blocks: int | None
     staff_code: str | None
-    google_place_id: str | None
-    place_name: str | None
-    latitude: float | None
-    longitude: float | None
-    google_maps_url: str | None
 
     class Config:
         from_attributes = True

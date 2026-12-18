@@ -20,45 +20,15 @@ test_similarity_clustering.py).
 """
 import uuid
 
-import dataclasses
-
 import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select
 
-from app.api import orgs as orgs_api
 from app.db import AsyncSessionLocal
 from app.main import app
 from app.models.catalog import ProblemCategory
 from app.models.enums import LocationType
 from app.models.tenancy import Location, Organization, User, UserOrgRole
-from app.services.places import PlaceNotFound, VerifiedPlace
-
-# What the (faked) Google lookup returns. The real call is covered by
-# tests/test_places.py; these tests are about what signup does with it.
-FAKE_PLACE = VerifiedPlace(
-    place_id="ChIJfakeTestPlace0001",
-    name="Example Institute of Technology",
-    formatted_address="12 Example Road, Gachibowli, Hyderabad, Telangana 500032, India",
-    city="Hyderabad",
-    state="Telangana",
-    postal_code="500032",
-    latitude=17.4401,
-    longitude=78.3489,
-    google_maps_url="https://maps.google.com/?cid=123",
-)
-
-
-@pytest.fixture(autouse=True)
-def fake_google_places(monkeypatch):
-    """Never call Google from tests. Any place id containing "unknown" is
-    treated the way Google treats a fabricated id."""
-    async def _verify(place_id, *, transport=None):
-        if "unknown" in place_id:
-            raise PlaceNotFound()
-        return dataclasses.replace(FAKE_PLACE, place_id=place_id)
-
-    monkeypatch.setattr(orgs_api, "verify_place", _verify)
 
 
 def _payload(**overrides):
@@ -67,7 +37,9 @@ def _payload(**overrides):
         "org_name": f"Test Institution {unique}",
         "org_slug": f"test-inst-{unique}",
         "org_type": "college",
-        "place": {"place_id": "ChIJfakeTestPlace0001"},
+        "address": "12 Example Road",
+        "city": "Hyderabad",
+        "state": "Telangana",
         "num_blocks": 3,
         "owner_name": "Owner Person",
         "owner_email": f"owner-{unique}@example.com",
@@ -106,13 +78,7 @@ async def test_creating_an_organization_seeds_its_categories():
         # A staff code must be generated at creation, or staff can never
         # sign up for this institution.
         assert org.staff_code, "every new organization needs a staff code"
-        # The address is Google's, not anything the client typed.
-        assert org.google_place_id == "ChIJfakeTestPlace0001"
-        assert org.address == FAKE_PLACE.formatted_address
-        assert org.place_name == FAKE_PLACE.name
-        assert (org.city, org.state, org.pincode) == ("Hyderabad", "Telangana", "500032")
-        assert (org.latitude, org.longitude) == (FAKE_PLACE.latitude, FAKE_PLACE.longitude)
-        assert org.google_maps_url == FAKE_PLACE.google_maps_url
+        assert org.address == body["address"]
         assert org.num_blocks == body["num_blocks"]
 
         categories = (
@@ -297,39 +263,22 @@ async def test_duplicate_block_names_are_merged_not_rejected():
 
 
 @pytest.mark.asyncio
-async def test_a_place_google_does_not_recognise_creates_nothing():
-    """A fabricated place id is a 422, and no institution is left behind."""
-    body = _payload(place={"place_id": "ChIJunknownPlace0001"})
+async def test_pincode_is_stored_and_blank_becomes_null():
+    body = _payload(pincode="500032")
     async with await _client() as client:
-        response = await client.post("/api/orgs", json=body)
+        assert (await client.post("/api/orgs", json=body)).status_code == 201
 
-    assert response.status_code == 422, response.text
+    blank = _payload(pincode="   ")
+    async with await _client() as client:
+        assert (await client.post("/api/orgs", json=blank)).status_code == 201
+
     async with AsyncSessionLocal() as session:
-        org = (
+        with_code = (
             await session.execute(select(Organization).where(Organization.slug == body["org_slug"]))
-        ).scalar_one_or_none()
-        assert org is None
+        ).scalar_one()
+        assert with_code.pincode == "500032"
 
-
-@pytest.mark.asyncio
-async def test_owner_can_change_the_location():
-    async with await _client() as client:
-        created = await client.post("/api/orgs", json=_payload())
-        assert created.status_code == 201, created.text
-        token = created.json()["access_token"]
-        headers = {"Authorization": f"Bearer {token}"}
-
-        changed = await client.patch(
-            "/api/orgs/me", json={"place": {"place_id": "ChIJmovedTestPlace02"}}, headers=headers
-        )
-        assert changed.status_code == 200, changed.text
-        assert changed.json()["google_place_id"] == "ChIJmovedTestPlace02"
-        assert changed.json()["google_maps_url"] == FAKE_PLACE.google_maps_url
-
-        rejected = await client.patch(
-            "/api/orgs/me", json={"place": {"place_id": "ChIJunknownPlace0001"}}, headers=headers
-        )
-        assert rejected.status_code == 422
-        # A failed change must leave the saved location alone.
-        profile = await client.get("/api/orgs/me", headers=headers)
-        assert profile.json()["google_place_id"] == "ChIJmovedTestPlace02"
+        without = (
+            await session.execute(select(Organization).where(Organization.slug == blank["org_slug"]))
+        ).scalar_one()
+        assert without.pincode is None, "whitespace is not a pincode — store nothing"

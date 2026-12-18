@@ -45,17 +45,8 @@ from app.schemas.org import (
     OrgCreateRequest,
     OrgProfileResponse,
     OrgStatsResponse,
-    OrgUpdateRequest,
-    PlaceSelection,
 )
 from app.security import create_access_token, create_refresh_token, hash_password
-from app.services.places import (
-    PlaceNotFound,
-    PlacesNotConfigured,
-    PlacesUnavailable,
-    VerifiedPlace,
-    verify_place,
-)
 
 router = APIRouter(prefix="/api/orgs", tags=["organizations"])
 
@@ -80,44 +71,6 @@ _DEFAULT_CATEGORIES: list[tuple[str, int]] = [
 
 def _generate_staff_code() -> str:
     return secrets.token_hex(4).upper()  # 8 hex chars, e.g. "A1B2C3D4"
-
-
-async def _verify_place_or_raise(selection: PlaceSelection) -> VerifiedPlace:
-    """Turn the browser's pick into Google's verified address, or a clear
-    HTTP error. A place Google does not know is the client's problem (422);
-    Google being unreachable or misconfigured is ours (503)."""
-    try:
-        return await verify_place(selection.place_id)
-    except PlaceNotFound:
-        raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_ENTITY,
-            "We couldn't verify that location on Google Maps. Please search and pick it again.",
-        )
-    except PlacesNotConfigured:
-        raise HTTPException(
-            status.HTTP_503_SERVICE_UNAVAILABLE,
-            "Location search isn't set up on the server yet. Please try again later.",
-        )
-    except PlacesUnavailable:
-        raise HTTPException(
-            status.HTTP_503_SERVICE_UNAVAILABLE,
-            "Google Maps couldn't be reached to verify the location. Please try again.",
-        )
-
-
-def _apply_place(org: Organization, place: VerifiedPlace) -> None:
-    """Store Google's data for the place. The legacy address columns are
-    filled from it too, so every existing reader of them keeps working.
-    Values are clipped to their column sizes rather than failing the save."""
-    org.google_place_id = place.place_id
-    org.place_name = place.name[:300] if place.name else None
-    org.address = place.formatted_address[:300]
-    org.city = place.city[:100] if place.city else None
-    org.state = place.state[:100] if place.state else None
-    org.pincode = place.postal_code[:12] if place.postal_code else None
-    org.latitude = place.latitude
-    org.longitude = place.longitude
-    org.google_maps_url = place.google_maps_url[:500]
 
 
 def _build_block_locations(
@@ -200,10 +153,6 @@ async def create_organization(
     if existing.scalar_one_or_none() is not None:
         raise HTTPException(status.HTTP_409_CONFLICT, "That workspace URL is already taken.")
 
-    # Verified before anything is written, so a bad location never leaves a
-    # half-created institution behind.
-    place = await _verify_place_or_raise(payload.place)
-
     # Ids are generated here rather than left to the column default, which
     # SQLAlchemy only evaluates during flush — `org.id` would still be None
     # at the point the rows below need to reference it.
@@ -218,6 +167,10 @@ async def create_organization(
         name=payload.org_name,
         slug=payload.org_slug,
         type=payload.org_type,
+        address=payload.address,
+        city=payload.city,
+        state=payload.state,
+        pincode=(payload.pincode or "").strip() or None,
         # When blocks were actually named, that list is the truth and the
         # client's separate count is ignored — the two can otherwise drift
         # and leave the owner looking at a dashboard claiming five blocks
@@ -225,7 +178,6 @@ async def create_organization(
         num_blocks=named_block_count if payload.blocks else payload.num_blocks,
         staff_code=_generate_staff_code(),
     )
-    _apply_place(org, place)
     owner = User(
         id=owner_id,
         name=payload.owner_name,
@@ -403,23 +355,6 @@ async def get_my_organization(
     session: AsyncSession = Depends(get_session),
 ) -> OrgProfileResponse:
     org = await _get_own_org(session, current_user)
-    return OrgProfileResponse.model_validate(org)
-
-
-@router.patch("/me", response_model=OrgProfileResponse)
-async def update_my_organization(
-    payload: OrgUpdateRequest,
-    current_user: CurrentUser = Depends(require_role(UserRole.owner)),
-    session: AsyncSession = Depends(get_session),
-) -> OrgProfileResponse:
-    """Owner-only, like the staff code: the institution's address is part
-    of its identity, so only the person accountable for the workspace can
-    change it. Scoped by the token's org_id via _get_own_org — there is no
-    org id in the request to tamper with."""
-    place = await _verify_place_or_raise(payload.place)
-    org = await _get_own_org(session, current_user)
-    _apply_place(org, place)
-    await session.commit()
     return OrgProfileResponse.model_validate(org)
 
 

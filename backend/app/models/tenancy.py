@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime
 from typing import Optional
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, String, true
+from sqlalchemy import Boolean, DateTime, ForeignKey, String, true
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -22,10 +22,9 @@ class Organization(Base, UUIDPKMixin, TimestampMixin):
     plan: Mapped[OrgPlan] = mapped_column(nullable=False, default=OrgPlan.starter)
 
     # Profile fields captured at onboarding. All optional at the model/DB
-    # level (an org row must always be creatable even if one is blank, and
-    # older institutions predate some of them). Since migration 0007 they
-    # are filled from the Google Maps place picked at onboarding — see the
-    # place fields below and `OrgCreateRequest.place` in schemas/org.py.
+    # level (an org row must always be creatable even if one is blank) —
+    # `OrgCreateRequest` in schemas/org.py is what actually makes address/
+    # city/state required on the signup form itself.
     address: Mapped[Optional[str]] = mapped_column(String(300), nullable=True)
     city: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
     state: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
@@ -37,17 +36,6 @@ class Organization(Base, UUIDPKMixin, TimestampMixin):
     # descriptive metadata for the owner's own reference; it does not
     # constrain how many Location rows they actually create below.
     num_blocks: Mapped[Optional[int]] = mapped_column(nullable=True)
-
-    # The institution's place on Google Maps, chosen from Places
-    # Autocomplete and verified server-side (services/places.py). When set,
-    # `address`/`city`/`state`/`pincode` above are filled from Google's own
-    # data for the same place. Nullable because institutions created before
-    # migration 0007 have none until an owner picks one.
-    google_place_id: Mapped[Optional[str]] = mapped_column(String(300), nullable=True)
-    place_name: Mapped[Optional[str]] = mapped_column(String(300), nullable=True)
-    latitude: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
-    longitude: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
-    google_maps_url: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
 
     # Shared secret the owner hands out to staff so self-signup can tell a
     # genuine staff member from a student claiming to be one. Generated once

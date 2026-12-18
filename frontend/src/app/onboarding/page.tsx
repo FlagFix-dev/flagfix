@@ -6,7 +6,6 @@ import { useMemo, useState } from "react";
 
 import { Logo } from "@/components/brand/logo";
 import { useAuth } from "@/components/auth/auth-provider";
-import { PlacePicker, type PickedPlace } from "@/components/places/place-picker";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -30,8 +29,8 @@ import type { BlockInput, OrgCreateResponse, OrgType } from "@/lib/types";
    reserved by someone who never finishes.
    ------------------------------------------------------------------ */
 
-const STEPS = ["Type", "Details", "Location", "Layout", "Your account"] as const;
-type StepIndex = 0 | 1 | 2 | 3 | 4 | 5; // 5 is the success screen
+const STEPS = ["Type", "Details", "Layout", "Your account"] as const;
+type StepIndex = 0 | 1 | 2 | 3 | 4; // 4 is the success screen
 
 function slugify(value: string): string {
   return value
@@ -87,18 +86,18 @@ export default function OnboardingPage() {
   const [orgName, setOrgName] = useState("");
   const [orgSlug, setOrgSlug] = useState("");
   const [slugTouched, setSlugTouched] = useState(false);
+  const [address, setAddress] = useState("");
+  const [pincode, setPincode] = useState("");
+  const [city, setCity] = useState("");
+  const [state, setState] = useState("");
 
-  // Step 3 — picked on Google Maps. There is no typed address: the server
-  // fetches the address, city, state and pincode for this place from Google.
-  const [place, setPlace] = useState<PickedPlace | null>(null);
-
-  // Step 4 — blocks. `blockCount` is what the owner types; `blocks` is the
+  // Step 3 — blocks. `blockCount` is what the owner types; `blocks` is the
   // named list. They are kept separate so shrinking the count and growing
   // it again does not lose names already typed.
   const [blockCount, setBlockCount] = useState("");
   const [blocks, setBlocks] = useState<BlockInput[]>([]);
 
-  // Step 5
+  // Step 4
   const [ownerName, setOwnerName] = useState("");
   const [ownerEmail, setOwnerEmail] = useState("");
   const [ownerPassword, setOwnerPassword] = useState("");
@@ -129,11 +128,11 @@ export default function OnboardingPage() {
     if (forStep === 1) {
       if (orgName.trim().length < 2) return `Please enter your ${vocab.org.toLowerCase()} name.`;
       if (orgSlug.trim().length < 3) return "The workspace URL needs at least 3 characters.";
+      if (!address.trim()) return "Please enter an address.";
+      if (!city.trim()) return "Please enter a city.";
+      if (!state.trim()) return "Please enter a state.";
     }
-    if (forStep === 2 && !place) {
-      return `Please search for your ${vocab.org.toLowerCase()} on Google Maps and pick it from the list.`;
-    }
-    if (forStep === 4) {
+    if (forStep === 3) {
       if (!ownerName.trim()) return "Please enter your name.";
       if (!ownerEmail.trim()) return "Please enter your email.";
       if (ownerPassword.length < 8) return "Your password needs at least 8 characters.";
@@ -148,7 +147,7 @@ export default function OnboardingPage() {
       return;
     }
     setError(null);
-    setStep((s) => Math.min(s + 1, 5) as StepIndex);
+    setStep((s) => Math.min(s + 1, 4) as StepIndex);
   }
 
   function goBack() {
@@ -157,10 +156,9 @@ export default function OnboardingPage() {
   }
 
   async function handleCreate() {
-    // Re-check the earlier steps too, not only this one.
-    const reason = blockingReason(1) ?? blockingReason(2) ?? blockingReason(4);
-    if (reason || !place) {
-      setError(reason ?? "Please pick your location on Google Maps.");
+    const reason = blockingReason(3);
+    if (reason) {
+      setError(reason);
       return;
     }
     setError(null);
@@ -176,14 +174,17 @@ export default function OnboardingPage() {
         org_name: orgName.trim(),
         org_slug: orgSlug.trim(),
         org_type: orgType,
-        place: { place_id: place.placeId },
+        address: address.trim(),
+        city: city.trim(),
+        state: state.trim(),
+        pincode: pincode.trim() || null,
         blocks: namedBlocks,
         owner_name: ownerName.trim(),
         owner_email: ownerEmail.trim(),
         owner_password: ownerPassword,
       });
       setCreated(result);
-      setStep(5);
+      setStep(4);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Something went wrong. Please try again.");
     } finally {
@@ -191,7 +192,7 @@ export default function OnboardingPage() {
     }
   }
 
-  if (step === 5 && created) {
+  if (step === 4 && created) {
     return <SuccessScreen created={created} onContinue={() => router.push("/dashboard")} />;
   }
 
@@ -253,13 +254,13 @@ export default function OnboardingPage() {
             </section>
           )}
 
-          {/* ---------------- Step 2: name and workspace URL ---------- */}
+          {/* ---------------- Step 2: name and where it is ------------- */}
           {step === 1 && (
             <section className="space-y-5">
               <div>
                 <h1 className="text-xl font-bold text-ink-900">About your {vocab.org.toLowerCase()}</h1>
                 <p className="mt-1.5 text-sm text-ink-600">
-                  Your {vocab.org.toLowerCase()}&rsquo;s name and the workspace URL everyone signs in with.
+                  Name and address. You can change any of this later.
                 </p>
               </div>
 
@@ -297,34 +298,43 @@ export default function OnboardingPage() {
                   {vocab.staffPlural.toLowerCase()} both.
                 </p>
               </div>
-            </section>
-          )}
-
-          {/* ---------------- Step 3: where it is on the map ----------- */}
-          {step === 2 && (
-            <section className="space-y-5">
-              <div>
-                <h1 className="text-xl font-bold text-ink-900">Where is your {vocab.org.toLowerCase()}?</h1>
-                <p className="mt-1.5 text-sm text-ink-600">
-                  Search by name and pick it from Google Maps. The full address and pincode are filled
-                  in from Google. You can change it later from your Profile page.
-                </p>
-              </div>
 
               <div>
-                <Label htmlFor="place">Location on Google Maps</Label>
-                <PlacePicker
-                  id="place"
-                  value={place}
-                  onChange={setPlace}
-                  placeholder={`Search for your ${vocab.org.toLowerCase()} by name`}
+                <Label htmlFor="address">Address</Label>
+                <Input
+                  id="address"
+                  placeholder="Street / area"
+                  value={address}
+                  onChange={(e) => setAddress(e.target.value)}
                 />
               </div>
+
+              <div className="grid gap-3 sm:grid-cols-3">
+                <div>
+                  <Label htmlFor="pincode">Pincode</Label>
+                  <Input
+                    id="pincode"
+                    inputMode="numeric"
+                    maxLength={12}
+                    placeholder="500032"
+                    value={pincode}
+                    onChange={(e) => setPincode(e.target.value)}
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="city">City</Label>
+                  <Input id="city" value={city} onChange={(e) => setCity(e.target.value)} />
+                </div>
+                <div>
+                  <Label htmlFor="state">State</Label>
+                  <Input id="state" value={state} onChange={(e) => setState(e.target.value)} />
+                </div>
+              </div>
             </section>
           )}
 
-          {/* ---------------- Step 4: the layout ----------------------- */}
-          {step === 3 && (
+          {/* ---------------- Step 3: the layout ----------------------- */}
+          {step === 2 && (
             <section className="space-y-5">
               <div>
                 <h1 className="text-xl font-bold text-ink-900">Your {vocab.unitPlural.toLowerCase()}</h1>
@@ -399,8 +409,8 @@ export default function OnboardingPage() {
             </section>
           )}
 
-          {/* ---------------- Step 5: the owner's account -------------- */}
-          {step === 4 && (
+          {/* ---------------- Step 4: the owner's account -------------- */}
+          {step === 3 && (
             <section className="space-y-5">
               <div>
                 <h1 className="text-xl font-bold text-ink-900">Your account</h1>
@@ -456,7 +466,7 @@ export default function OnboardingPage() {
               </Button>
             )}
             <div className="flex-1" />
-            {step === 3 && (
+            {step === 2 && (
               <Button
                 type="button"
                 variant="ghost"
@@ -470,7 +480,7 @@ export default function OnboardingPage() {
                 Skip for now
               </Button>
             )}
-            {step < 4 ? (
+            {step < 3 ? (
               <Button type="button" onClick={goNext}>
                 Continue
               </Button>
