@@ -47,6 +47,11 @@ class UserProfile(BaseModel):
     org_name: str
     org_slug: str
     created_at: datetime
+    # The institution's Google Maps location, shown on every member's
+    # profile. None for institutions that have not picked one yet.
+    org_place_name: str | None = None
+    org_address: str | None = None
+    org_maps_url: str | None = None
 
     class Config:
         from_attributes = True

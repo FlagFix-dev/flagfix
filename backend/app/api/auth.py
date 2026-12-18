@@ -130,6 +130,19 @@ async def login(payload: LoginRequest, session: AsyncSession = Depends(get_sessi
     )
 
 
+def _org_location(org: Organization) -> dict:
+    """The institution's Google Maps location for UserProfile. Only set
+    once a place has been picked — an old typed address is not presented
+    as a verified location."""
+    if not org.google_place_id:
+        return {}
+    return {
+        "org_place_name": org.place_name,
+        "org_address": org.address,
+        "org_maps_url": org.google_maps_url,
+    }
+
+
 @router.get("/me", response_model=UserProfile)
 async def get_my_profile(
     current_user: CurrentUser = Depends(get_current_user),
@@ -160,6 +173,7 @@ async def get_my_profile(
         org_name=org.name,
         org_slug=org.slug,
         created_at=user.created_at,
+        **_org_location(org),
     )
 
 
@@ -206,6 +220,7 @@ async def update_my_profile(
         org_name=org.name if org else "",
         org_slug=org.slug if org else "",
         created_at=user.created_at,
+        **(_org_location(org) if org else {}),
     )
 
 

@@ -173,7 +173,7 @@ export default function ProfilePage() {
         </CardBody>
       </Card>
 
-      {isAdmin && org && <InstitutionLocationCard org={org} isOwner={isOwner} onSaved={setOrg} />}
+      <InstitutionLocationCard profile={profile} isOwner={isOwner} onSaved={setProfile} />
 
       {isAdmin && org?.staff_code && (
         <Card id="staff-code" elevated className="bg-brand-gradient text-white">
@@ -213,49 +213,48 @@ export default function ProfilePage() {
 }
 
 /* ---------------------------------------------------------------------
-   The institution's Google Maps location. Admins can see it; only the
-   owner can change it (PATCH /api/orgs/me is owner-only). The server
+   The institution's Google Maps location, shown to every member. Only the
+   owner can change it (PATCH /api/orgs/me is owner-only); the server
    re-fetches the address from Google for the picked place, so what is
    saved is Google's data, not what the browser displayed.
    ------------------------------------------------------------------ */
 
 function InstitutionLocationCard({
-  org,
+  profile,
   isOwner,
   onSaved,
 }: {
-  org: OrgProfileResponse;
+  profile: UserProfile;
   isOwner: boolean;
-  onSaved: (org: OrgProfileResponse) => void;
+  onSaved: (profile: UserProfile) => void;
 }) {
-  const saved: PickedPlace | null = org.google_place_id
-    ? {
-        placeId: org.google_place_id,
-        name: org.place_name ?? org.name,
-        address: org.address ?? "",
-        lat: org.latitude,
-        lng: org.longitude,
-      }
-    : null;
-
-  const [pending, setPending] = useState<PickedPlace | null>(null);
+  const [changing, setChanging] = useState(false);
+  const [picked, setPicked] = useState<PickedPlace | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState(false);
 
-  const dirty = pending !== null && pending.placeId !== saved?.placeId;
-  // Only ever link to a Google Maps https URL we stored ourselves.
-  const mapsUrl = org.google_maps_url?.startsWith("https://") ? org.google_maps_url : null;
+  // Only ever link to an https URL that came from our own server.
+  const mapsUrl = profile.org_maps_url?.startsWith("https://") ? profile.org_maps_url : null;
+
+  function cancel() {
+    setChanging(false);
+    setPicked(null);
+    setError(null);
+  }
 
   async function save() {
-    if (!pending) return;
+    if (!picked) return;
     setSaving(true);
     setError(null);
-    setDone(false);
     try {
-      onSaved(await orgsApi.updateProfile({ place: { place_id: pending.placeId } }));
-      setPending(null);
-      setDone(true);
+      const org = await orgsApi.updateProfile({ place: { place_id: picked.placeId } });
+      onSaved({
+        ...profile,
+        org_place_name: org.place_name,
+        org_address: org.address,
+        org_maps_url: org.google_maps_url,
+      });
+      cancel();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Could not save the location.");
     } finally {
@@ -270,89 +269,55 @@ function InstitutionLocationCard({
       </CardHeader>
       <CardBody className="space-y-4">
         {error && <Alert tone="error">{error}</Alert>}
-        {done && <Alert tone="success">Location saved.</Alert>}
 
-        {!saved && (
-          <Alert tone="info">
-            {org.address ? (
-              <>
-                Your address was typed in before Google Maps locations existed
-                {` ("${[org.address, org.city, org.state].filter(Boolean).join(", ")}")`}.{" "}
-              </>
-            ) : (
-              <>No location is saved yet. </>
-            )}
-            {isOwner
-              ? "Search for your institution below and pick it, so staff and visitors can find the exact spot."
-              : "Ask the owner to set it from their Profile page."}
-          </Alert>
-        )}
-
-        {isOwner ? (
+        {changing ? (
           <>
             <PlacePicker
               id="org-place"
-              value={pending ?? saved}
-              onChange={(p) => {
-                setDone(false);
-                setPending(p);
-              }}
+              value={picked}
+              onChange={setPicked}
               placeholder="Search for your institution by name"
               disabled={saving}
             />
-            {saved && (org.pincode || mapsUrl) && !dirty && (
-              <p className="text-xs text-ink-500">
-                {org.pincode && <>Pincode {org.pincode}</>}
-                {org.pincode && mapsUrl && " · "}
-                {mapsUrl && (
-                  <a href={mapsUrl} target="_blank" rel="noopener noreferrer" className="font-medium text-brand-600 hover:underline">
-                    Saved Google Maps link ↗
-                  </a>
-                )}
-              </p>
-            )}
-            {dirty && (
-              <div className="flex gap-2">
-                <Button type="button" loading={saving} onClick={save}>
-                  Save location
-                </Button>
-                <Button type="button" variant="ghost" disabled={saving} onClick={() => setPending(null)}>
-                  Cancel
-                </Button>
-              </div>
-            )}
+            <div className="flex gap-2">
+              <Button type="button" loading={saving} disabled={!picked} onClick={save}>
+                Save location
+              </Button>
+              <Button type="button" variant="ghost" disabled={saving} onClick={cancel}>
+                Cancel
+              </Button>
+            </div>
           </>
         ) : (
-          saved && (
-            <dl className="grid gap-4 text-sm sm:grid-cols-2">
-              <div className="sm:col-span-2">
-                <dt className="text-ink-500">Place</dt>
-                <dd className="mt-0.5 font-medium text-ink-900">{saved.name}</dd>
-                <dd className="text-ink-600">{saved.address}</dd>
-              </div>
-              {org.pincode && (
-                <div>
-                  <dt className="text-ink-500">Pincode</dt>
-                  <dd className="mt-0.5 text-ink-900">{org.pincode}</dd>
-                </div>
-              )}
-              {saved.lat !== null && saved.lng !== null && (
-                <div>
-                  <dt className="text-ink-500">Coordinates</dt>
-                  <dd className="mt-0.5 font-mono text-ink-900">
-                    {saved.lat.toFixed(5)}, {saved.lng.toFixed(5)}
-                  </dd>
-                </div>
-              )}
-              {mapsUrl && (
-                <div className="sm:col-span-2">
-                  <a href={mapsUrl} target="_blank" rel="noopener noreferrer" className="text-sm font-medium text-brand-600 hover:underline">
+          <>
+            {profile.org_address ? (
+              <div className="text-sm">
+                <p className="font-medium text-ink-900">{profile.org_place_name ?? profile.org_name}</p>
+                <p className="mt-0.5 text-ink-600">{profile.org_address}</p>
+                {mapsUrl && (
+                  <a
+                    href={mapsUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="mt-2 inline-block font-medium text-brand-600 hover:underline"
+                  >
                     Open in Google Maps ↗
                   </a>
-                </div>
-              )}
-            </dl>
-          )
+                )}
+              </div>
+            ) : (
+              <p className="text-sm text-ink-600">
+                {isOwner
+                  ? "No Google Maps location yet. Pick one so everyone can find the exact place."
+                  : "Your institution hasn’t set its Google Maps location yet."}
+              </p>
+            )}
+            {isOwner && (
+              <Button type="button" variant="secondary" size="sm" onClick={() => setChanging(true)}>
+                {profile.org_address ? "Change location" : "Set location"}
+              </Button>
+            )}
+          </>
         )}
       </CardBody>
     </Card>

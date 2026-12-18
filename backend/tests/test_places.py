@@ -208,3 +208,27 @@ async def test_only_the_owner_can_change_the_location(role):
             headers={"Authorization": f"Bearer {token}"},
         )
     assert response.status_code == 403
+
+
+# --- the location on every member's profile ----------------------------------
+
+def test_profile_shows_the_location_only_once_a_place_is_picked():
+    from app.api.auth import _org_location
+    from app.models.tenancy import Organization
+
+    legacy = Organization(name="Old", slug="old", address="typed by hand")
+    assert _org_location(legacy) == {}, "a typed address is not a verified location"
+
+    picked = Organization(
+        name="New",
+        slug="new",
+        address="Gachibowli, Hyderabad, Telangana 500111, India",
+        google_place_id=GOOD_ID,
+        place_name="Indian School of Business",
+        google_maps_url="https://maps.google.com/?cid=1",
+    )
+    assert _org_location(picked) == {
+        "org_place_name": "Indian School of Business",
+        "org_address": "Gachibowli, Hyderabad, Telangana 500111, India",
+        "org_maps_url": "https://maps.google.com/?cid=1",
+    }

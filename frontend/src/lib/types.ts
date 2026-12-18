@@ -214,6 +214,10 @@ export interface UserProfile {
   org_name: string;
   org_slug: string;
   created_at: string;
+  /** The institution's Google Maps location; null until one is picked. */
+  org_place_name: string | null;
+  org_address: string | null;
+  org_maps_url: string | null;
 }
 
 /** Email is deliberately not editable — it's the login identity and is
